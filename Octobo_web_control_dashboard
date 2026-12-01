@@ -1,0 +1,765 @@
+
+ <!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#f4f6f8" />
+<title>Soft Arm Control · ESP32</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#eef1f5;
+    --bg-2:#f7f9fb;
+    --ink:#0e1116;
+    --ink-2:#5b6470;
+    --line:rgba(14,17,22,0.08);
+    --teal:#0f9d8f;
+    --teal-2:#14b8a6;
+    --teal-soft:rgba(20,184,166,0.12);
+    --danger:#e5484d;
+    --danger-soft:rgba(229,72,77,0.10);
+    --amber:#f59e0b;
+    --amber-2:#d97706;
+    --shadow-lg: 0 30px 60px -20px rgba(15,23,42,0.18), 0 8px 20px -8px rgba(15,23,42,0.10);
+    --shadow-inset: inset 0 1px 0 rgba(255,255,255,0.7);
+  }
+  html,body{ background:
+    radial-gradient(1200px 600px at 10% -10%, #e9fbf7 0%, transparent 60%),
+    radial-gradient(900px 500px at 110% 10%, #eaf2ff 0%, transparent 55%),
+    var(--bg);
+    color:var(--ink);
+    font-family: ui-sans-serif, system-ui, -apple-system, "SF Pro Text", "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    -webkit-font-smoothing: antialiased;
+    overscroll-behavior: none;
+    touch-action: manipulation;
+  }
+  .glass{
+    background: linear-gradient(180deg, rgba(255,255,255,0.85), rgba(255,255,255,0.65));
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-lg), var(--shadow-inset);
+    border-radius: 24px;
+  }
+  .chip{
+    border-radius: 999px; padding: 6px 12px; font-size:12px; font-weight:600;
+    background: rgba(255,255,255,0.7); border:1px solid var(--line); color:var(--ink-2);
+  }
+  .dot{ width:8px; height:8px; border-radius:999px; display:inline-block; }
+  .btn{
+    border-radius:18px; padding:12px 18px; font-weight:600;
+    border:1px solid var(--line); background:white;
+    transition: transform .12s ease, box-shadow .2s ease, background-color .2s ease;
+    box-shadow: 0 1px 0 rgba(255,255,255,0.8) inset, 0 8px 20px -10px rgba(15,23,42,0.15);
+  }
+  .btn:active{ transform: translateY(1px) scale(0.99); }
+  .btn-primary{ background: var(--ink); color:white; border-color: transparent; }
+  .btn-primary:hover{ background:#1a1f27; }
+  .btn-ghost{ background: rgba(255,255,255,0.5); }
+  .btn-wrap{
+    background: linear-gradient(180deg, #14b8a6, #0f9d8f);
+    color:white; border-color: transparent;
+    box-shadow: 0 16px 30px -12px rgba(20,184,166,0.55), inset 0 1px 0 rgba(255,255,255,0.25);
+  }
+  .btn-wrap:hover{ filter:brightness(1.03); }
+  .btn-release{
+    background: linear-gradient(180deg, #fbbf24, #d97706);
+    color:white; border-color: transparent;
+    box-shadow: 0 16px 30px -12px rgba(217,119,6,0.45), inset 0 1px 0 rgba(255,255,255,0.25);
+  }
+  .btn-release:hover{ filter:brightness(1.03); }
+  .switch{ width:46px; height:26px; border-radius:999px; background:#dfe4ea; position:relative; transition: background .25s ease; border:1px solid var(--line); }
+  .switch::after{
+    content:""; position:absolute; top:2px; left:2px; width:20px; height:20px; border-radius:999px;
+    background:white; box-shadow: 0 4px 10px rgba(0,0,0,0.15); transition: left .25s cubic-bezier(.2,.7,.2,1);
+  }
+  .switch.on{ background: linear-gradient(180deg, #14b8a6, #0f9d8f); }
+  .switch.on::after{ left:22px; }
+
+  /* Joystick */
+  .stick-wrap{
+    position:relative; width:min(78vw, 420px); aspect-ratio:1/1; margin-inline:auto;
+    border-radius:50%;
+    background:
+      radial-gradient(circle at 50% 35%, #ffffff 0%, #f1f4f8 55%, #e4e9ef 100%);
+    box-shadow:
+      0 30px 60px -20px rgba(15,23,42,0.25),
+      inset 0 2px 0 rgba(255,255,255,0.9),
+      inset 0 -10px 30px rgba(15,23,42,0.06);
+    border: 1px solid var(--line);
+    user-select:none; -webkit-user-select:none; touch-action:none;
+  }
+  .stick-ring{
+    position:absolute; inset:6%; border-radius:50%;
+    border:1px dashed rgba(14,17,22,0.10);
+  }
+  .stick-ring.inner{ inset:22%; border-style: solid; border-color: rgba(14,17,22,0.06); }
+  .stick-cross{
+    position:absolute; inset:0; pointer-events:none;
+  }
+  .stick-cross::before, .stick-cross::after{
+    content:""; position:absolute; background: rgba(14,17,22,0.05);
+  }
+  .stick-cross::before{ left:50%; top:8%; bottom:8%; width:1px; transform:translateX(-0.5px); }
+  .stick-cross::after{ top:50%; left:8%; right:8%; height:1px; transform:translateY(-0.5px); }
+  .dir-label{
+    position:absolute; font-size:11px; letter-spacing:.14em; color:var(--ink-2); font-weight:700;
+  }
+  .knob{
+    position:absolute; left:50%; top:50%; width:34%; aspect-ratio:1/1; border-radius:50%;
+    transform: translate(-50%,-50%);
+    background:
+      radial-gradient(circle at 50% 30%, #ffffff 0%, #eef2f7 60%, #dde3ea 100%);
+    box-shadow:
+      0 18px 36px -10px rgba(15,23,42,0.30),
+      inset 0 2px 0 rgba(255,255,255,0.9),
+      inset 0 -6px 14px rgba(15,23,42,0.10);
+    border:1px solid rgba(14,17,22,0.06);
+    transition: transform .14s cubic-bezier(.2,.7,.2,1), box-shadow .2s ease;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .knob::after{
+    content:""; width:30%; aspect-ratio:1/1; border-radius:50%;
+    background: linear-gradient(180deg, #14b8a6, #0f9d8f);
+    box-shadow: 0 0 0 6px rgba(20,184,166,0.10), 0 8px 18px -6px rgba(15,23,42,0.20);
+  }
+  .stick-wrap.active .knob{
+    box-shadow:
+      0 0 0 10px rgba(20,184,166,0.10),
+      0 22px 40px -10px rgba(15,23,42,0.30),
+      inset 0 2px 0 rgba(255,255,255,0.9);
+  }
+  .sector{
+    position:absolute; inset:0; pointer-events:none; border-radius:50%;
+    transition: opacity .15s ease;
+    opacity:0;
+  }
+  .sector.active{ opacity:1; }
+  .dir-pill{
+    position:absolute; left:50%; top:-22px; transform:translateX(-50%);
+    background: var(--ink); color:white; font-weight:700; font-size:12px;
+    letter-spacing:.16em; padding:8px 14px; border-radius:999px;
+    opacity:0; transition: opacity .15s ease, transform .15s ease;
+    box-shadow: 0 10px 26px -8px rgba(15,23,42,0.35);
+    white-space: nowrap;
+  }
+  .stick-wrap.active .dir-pill{ opacity:1; transform: translate(-50%, -4px); }
+
+  /* Speed bar — proportional pull indicator */
+  .speed-track{
+    position:relative; height:8px; border-radius:999px;
+    background: rgba(14,17,22,0.06); overflow:hidden;
+    border: 1px solid var(--line);
+  }
+  .speed-fill{
+    position:absolute; left:0; top:0; bottom:0; width:0%;
+    background: linear-gradient(90deg, #14b8a6 0%, #0f9d8f 60%, #f59e0b 100%);
+    transition: width .08s linear;
+    box-shadow: 0 0 12px rgba(20,184,166,0.35);
+  }
+
+  /* Emergency */
+  .estop{
+    background: linear-gradient(180deg, #ff5a5f, #e5484d);
+    color:white; border:none;
+    box-shadow:
+      0 22px 40px -10px rgba(229,72,77,0.45),
+      inset 0 2px 0 rgba(255,255,255,0.25);
+  }
+  .estop:active{ transform: translateY(1px) scale(.99); }
+
+  /* Status */
+  .status-online .dot{ background:#14b8a6; box-shadow:0 0 0 4px rgba(20,184,166,0.18); }
+  .status-offline .dot{ background:#9aa3ad; box-shadow:0 0 0 4px rgba(154,163,173,0.18); }
+
+  /* Toast */
+  .toast{
+    position: fixed; bottom: 22px; left:50%; transform: translateX(-50%);
+    background: rgba(14,17,22,0.92); color:white; padding:10px 16px; border-radius:14px;
+    font-size:13px; opacity:0; transition:opacity .2s ease, transform .2s ease; pointer-events:none;
+    z-index:90;
+  }
+  .toast.show{ opacity:1; transform: translate(-50%, -4px); }
+
+  .compass span{ position:absolute; font-size:10px; color:var(--ink-2); font-weight:700; letter-spacing:.12em; }
+
+  .no-scrollbar::-webkit-scrollbar{ display:none; }
+
+  @media (max-width: 768px){
+    .stick-wrap{ width: min(86vw, 360px); }
+  }
+</style>
+</head>
+<body class="min-h-screen">
+
+<!-- ============================================================
+     CONFIG
+============================================================ -->
+<script>
+  const octobo_IP = "YOUR_ESP_IP_HERE";              // e.g. "192.168.1.50"
+  const ESP_HTTP_PORT = 80;                    // ESP32 HTTP server
+  const ESP_WS_PORT   = 81;                    // ESP32 WebSocket telemetry port
+  const TILT_THRESHOLD_DEG = 25;               // degrees to trigger a direction
+  const TILT_MAX_DEG = 60;                     // tilt magnitude clamp (= speed = 1.0)
+  const TILT_REFRESH_MS = 90;                  // throttle for tilt resends
+  const STICK_REFRESH_MS = 90;                 // throttle for joystick speed resends
+  const CHART_MAX_POINTS = 80;                 // live chart window
+</script>
+
+<div class="max-w-6xl mx-auto px-4 md:px-8 pt-6 pb-28">
+
+  <!-- ============================================================
+       HEADER
+  ============================================================ -->
+  <header class="flex items-center justify-between mb-6">
+    <div class="flex items-center gap-3">
+      <div class="w-10 h-10 rounded-2xl flex items-center justify-center" style="background:linear-gradient(180deg,#ffffff,#e9edf3); border:1px solid var(--line); box-shadow: var(--shadow-inset);">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0f9d8f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 16 0"/><path d="M8 12a4 4 0 0 1 8 0"/><circle cx="12" cy="12" r="1.6"/></svg>
+      </div>
+      <div>
+        <div class="text-[11px] uppercase tracking-[0.18em] text-[var(--ink-2)] font-bold">Cable-Driven Soft Arm</div>
+        <div class="text-lg font-semibold">OCTOBO ARM</div>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <div id="connChip" class="chip status-offline flex items-center gap-2" data-testid="connection-status">
+        <span class="dot"></span><span id="connText">Offline</span>
+      </div>
+      <button id="reconnectBtn" class="btn btn-ghost text-sm" data-testid="reconnect-btn">Reconnect</button>
+    </div>
+  </header>
+
+  <!-- ============================================================
+       GRID
+  ============================================================ -->
+  <main class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+
+    <!-- LEFT: Joystick & Tilt -->
+    <section class="glass p-6 lg:col-span-2 relative overflow-hidden">
+      <div class="flex items-start justify-between mb-4">
+        <div>
+          <div class="text-[11px] uppercase tracking-[0.18em] text-[var(--ink-2)] font-bold">Directional Control</div>
+          <h2 class="text-2xl font-semibold mt-1">8-Way Joystick</h2>
+          <p class="text-sm text-[var(--ink-2)] mt-1"> &amp;  expert handelling only </p>
+        </div>
+        <div class="flex items-center gap-3">
+          <label class="flex items-center gap-2 cursor-pointer select-none" data-testid="tilt-mode-toggle">
+            <span class="text-sm font-medium"> </span>
+            <span id="tiltSwitch" class="switch" role="switch" aria-checked="false"></span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Stick -->
+      <div id="stickWrap" class="stick-wrap mt-2" data-testid="joystick">
+        <div class="stick-ring"></div>
+        <div class="stick-ring inner"></div>
+        <div class="stick-cross"></div>
+
+        <div class="compass">
+          <span style="left:50%; top:4%; transform:translateX(-50%)">FRONT</span>
+          <span style="right:6%; top:50%; transform:translateY(-50%)">RIGHT</span>
+          <span style="left:50%; bottom:4%; transform:translateX(-50%)">BACK</span>
+          <span style="left:6%; top:50%; transform:translateY(-50%)">LEFT</span>
+        </div>
+
+        <svg id="sector" class="sector" viewBox="-1 -1 2 2" preserveAspectRatio="none">
+          <defs>
+            <radialGradient id="g1" cx="0.5" cy="0.5" r="0.5">
+              <stop offset="60%" stop-color="rgba(20,184,166,0.0)"/>
+              <stop offset="100%" stop-color="rgba(20,184,166,0.22)"/>
+            </radialGradient>
+          </defs>
+          <path id="sectorPath" d="" fill="url(#g1)"></path>
+        </svg>
+
+        <div class="dir-pill" id="dirPill" data-testid="active-direction">—</div>
+        <div class="knob" id="knob"></div>
+      </div>
+
+      <!-- Speed magnitude bar -->
+      <div class="mt-5">
+        <div class="flex items-center justify-between text-xs font-semibold text-[var(--ink-2)] mb-1.5">
+          <span>SPEED</span>
+          <span data-testid="speed-readout">
+            <span id="speedPct" class="text-[var(--ink)]">0</span>%
+          </span>
+        </div>
+        <div class="speed-track" data-testid="speed-bar">
+          <div id="speedFill" class="speed-fill"></div>
+        </div>
+      </div>
+
+      <!-- Live char + hint -->
+      <div class="flex items-center justify-between mt-5">
+        <div class="flex items-center gap-3 flex-wrap">
+          <span class="chip" data-testid="last-char">Last cmd: <b id="lastChar" class="ml-1 text-[var(--ink)]">—</b></span>
+          <span class="chip" data-testid="tilt-readout">Tilt β/γ: <span id="tiltVals" class="ml-1 text-[var(--ink)]">0° / 0°</span></span>
+        </div>
+        <div class="text-xs text-[var(--ink-2)] hidden md:block">Mapping · f g r i b j l u · s on release</div>
+      </div>
+    </section>
+
+    <!-- RIGHT: Telemetry -->
+    <aside class="glass p-6 flex flex-col">
+      <div class="flex items-start justify-between mb-3">
+        <div>
+          <div class="text-[11px] uppercase tracking-[0.18em] text-[var(--ink-2)] font-bold">Telemetry</div>
+          <h2 class="text-2xl font-semibold mt-1">Cable Tension</h2>
+        </div>
+        <span class="chip">grams</span>
+      </div>
+
+      <div class="grid grid-cols-3 gap-2 mb-3">
+        <div class="rounded-2xl p-3 border" style="border-color:var(--line); background:rgba(255,255,255,0.6)">
+          <div class="text-[10px] uppercase tracking-widest font-bold" style="color:#0f9d8f">Ten A</div>
+          <div id="tenA" class="text-xl font-semibold mt-1" data-testid="ten-a">0.0</div>
+        </div>
+        <div class="rounded-2xl p-3 border" style="border-color:var(--line); background:rgba(255,255,255,0.6)">
+          <div class="text-[10px] uppercase tracking-widest font-bold" style="color:#2563eb">Ten B</div>
+          <div id="tenB" class="text-xl font-semibold mt-1" data-testid="ten-b">0.0</div>
+        </div>
+        <div class="rounded-2xl p-3 border" style="border-color:var(--line); background:rgba(255,255,255,0.6)">
+          <div class="text-[10px] uppercase tracking-widest font-bold" style="color:#a855f7">Ten C</div>
+          <div id="tenC" class="text-xl font-semibold mt-1" data-testid="ten-c">0.0</div>
+        </div>
+      </div>
+
+      <div class="rounded-2xl p-3 border flex-1 min-h-[220px]" style="border-color:var(--line); background:rgba(255,255,255,0.55)">
+        <canvas id="tensionChart"></canvas>
+      </div>
+
+      <div class="grid grid-cols-3 gap-2 mt-3">
+        <div class="rounded-xl p-2 text-center" style="background:rgba(255,255,255,0.5); border:1px solid var(--line)">
+          <div class="text-[10px] uppercase tracking-widest text-[var(--ink-2)] font-bold">Pos A</div>
+          <div id="posA" class="text-sm font-semibold mt-0.5" data-testid="pos-a">0</div>
+        </div>
+        <div class="rounded-xl p-2 text-center" style="background:rgba(255,255,255,0.5); border:1px solid var(--line)">
+          <div class="text-[10px] uppercase tracking-widest text-[var(--ink-2)] font-bold">Pos B</div>
+          <div id="posB" class="text-sm font-semibold mt-0.5" data-testid="pos-b">0</div>
+        </div>
+        <div class="rounded-xl p-2 text-center" style="background:rgba(255,255,255,0.5); border:1px solid var(--line)">
+          <div class="text-[10px] uppercase tracking-widest text-[var(--ink-2)] font-bold">Pos C</div>
+          <div id="posC" class="text-sm font-semibold mt-0.5" data-testid="pos-c">0</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- BOTTOM: Quick actions -->
+    <section class="glass p-5 lg:col-span-3">
+      <div class="flex flex-wrap items-center gap-3 justify-between">
+        <div class="flex flex-wrap gap-2">
+          <button class="btn" onclick="sendCmd('h')"  data-testid="cmd-home">HOME</button>
+          <button class="btn" onclick="sendCmd('8')"  data-testid="cmd-demo">DEMO</button>
+          <button class="btn" onclick="sendCmd('t')"  data-testid="cmd-tare">TARE</button>
+          <button class="btn" onclick="sendCmd('p')"  data-testid="cmd-print">PRINT POS</button>
+          <button class="btn" onclick="sendCmd('M')"  data-testid="cmd-memorize">MEMORIZE</button>
+        </div>
+        <button id="estopBtn" class="btn estop px-6 py-3 text-base" data-testid="emergency-stop">
+          ■ EMERGENCY STOP
+        </button>
+      </div>
+      <p class="text-xs text-[var(--ink-2)] mt-3">
+        ESP target: <span id="espAddr" class="font-mono">—</span> · WebSocket telemetry on port <span class="font-mono" id="wsPortText"></span>
+      </p>
+    </section>
+  </main>
+</div>
+
+<div id="toast" class="toast" role="status"></div>
+
+<!-- ============================================================
+     LOGIC
+============================================================ -->
+<script>
+(() => {
+  // ---------- Direction map ----------
+  const DIRS = [
+    { name:'FRONT',       char:'f', a:  0  },
+    { name:'FRONT_RIGHT', char:'g', a:  45 },
+    { name:'RIGHT',       char:'r', a:  90 },
+    { name:'BACK_RIGHT',  char:'i', a: 135 },
+    { name:'BACK',        char:'b', a: 180 },
+    { name:'BACK_LEFT',   char:'j', a: 225 },
+    { name:'LEFT',        char:'l', a: 270 },
+    { name:'FRONT_LEFT',  char:'u', a: 315 },
+  ];
+
+  const $ = (id) => document.getElementById(id);
+  const espHttp = () => `http://${ESP_IP}:${ESP_HTTP_PORT}`;
+  const espWs   = () => `ws://${ESP_IP}:${ESP_WS_PORT}`;
+
+  $('espAddr').textContent = `${ESP_IP}:${ESP_HTTP_PORT}`;
+  $('wsPortText').textContent = ESP_WS_PORT;
+
+  // ---------- Toast ----------
+  let toastT;
+  function toast(msg){
+    const t = $('toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toastT); toastT = setTimeout(()=>t.classList.remove('show'), 1400);
+  }
+
+  // ---------- Speed UI ----------
+  function setSpeedUI(magnitude){
+    const m = Math.max(0, Math.min(1, magnitude || 0));
+    $('speedFill').style.width = (m * 100).toFixed(1) + '%';
+    $('speedPct').textContent  = (m * 100).toFixed(0);
+  }
+
+  // ---------- Command sender (HTTP GET, fire-and-forget) ----------
+  // Optional `v` (0..1) is appended as &v=… so the firmware can scale
+  // max motor speed proportionally. Omit `v` for full-speed quick actions.
+  async function sendCmd(c, v){
+    $('lastChar').textContent = (typeof v === 'number')
+      ? `${c} · v=${v.toFixed(2)}`
+      : c;
+
+    if (!ESP_IP || ESP_IP === "YOUR_ESP_IP_HERE"){
+      if (!window.__hintShown){ toast('Set ESP_IP in source to connect'); window.__hintShown = true; }
+      return;
+    }
+    let url = `${espHttp()}/cmd?c=${encodeURIComponent(c)}`;
+    if (typeof v === 'number' && isFinite(v)){
+      const vc = Math.max(0, Math.min(1, v));
+      url += `&v=${vc.toFixed(3)}`;
+    }
+    try{
+      fetch(url, { method:'GET', mode:'no-cors', keepalive:true, cache:'no-store' });
+    }catch(_){}
+  }
+  window.sendCmd = sendCmd;
+
+  // ---------- Direction resolver ----------
+  // returns index into DIRS (0..7) or -1 when inside dead-zone.
+  // DEAD_ZONE_FRAC and OUTER_FRAC define where magnitude=0 and magnitude=1.
+  const DEAD_ZONE_FRAC = 0.18;
+  const OUTER_FRAC     = 0.95;   // saturate just before the visible rim
+
+  function resolveDir(dx, dy, radius){
+    const r = Math.hypot(dx, dy);
+    if (r < radius * DEAD_ZONE_FRAC) return -1;
+    let ang = Math.atan2(dx, -dy) * 180 / Math.PI;
+    if (ang < 0) ang += 360;
+    return Math.round(ang / 45) % 8;
+  }
+
+  function resolveMagnitude(dx, dy, radius){
+    const r = Math.hypot(dx, dy);
+    const inner = radius * DEAD_ZONE_FRAC;
+    const outer = radius * OUTER_FRAC;
+    if (r <= inner) return 0;
+    if (r >= outer) return 1;
+    return (r - inner) / (outer - inner);
+  }
+
+  // ---------- Joystick ----------
+  const stick = $('stickWrap');
+  const knob  = $('knob');
+  const dirPill = $('dirPill');
+  const sectorPath = $('sectorPath');
+  let activePointer = null;
+  let currentDirIdx = -1;
+  let currentMag    = 0;
+  let stickLastSendMs = 0;
+
+  function setSectorHighlight(idx){
+    if (idx < 0){ sectorPath.setAttribute('d',''); $('sector').classList.remove('active'); return; }
+    const start = (idx*45 - 22.5) * Math.PI/180;
+    const end   = (idx*45 + 22.5) * Math.PI/180;
+    const sx = Math.sin(start), sy = -Math.cos(start);
+    const ex = Math.sin(end),   ey = -Math.cos(end);
+    const d = `M 0 0 L ${sx.toFixed(4)} ${sy.toFixed(4)} A 1 1 0 0 1 ${ex.toFixed(4)} ${ey.toFixed(4)} Z`;
+    sectorPath.setAttribute('d', d);
+    $('sector').classList.add('active');
+  }
+
+  function moveKnob(dx, dy, radius){
+    const max = radius * 0.55;
+    const r = Math.min(Math.hypot(dx,dy), max);
+    const a = Math.atan2(dy, dx);
+    const x = Math.cos(a) * r, y = Math.sin(a) * r;
+    knob.style.transform = `translate(calc(-50% + ${x}px), calc(-50% + ${y}px))`;
+  }
+  function resetKnob(){
+    knob.style.transform = `translate(-50%, -50%)`;
+  }
+
+  // Update direction + magnitude. Re-emits the same direction when
+  // magnitude has changed by more than 5 % (throttled) so the firmware
+  // tracks pull strength smoothly without flooding HTTP.
+  function engageDir(idx, magnitude){
+    const now = performance.now();
+    const dirChanged = idx !== currentDirIdx;
+    const magChanged = Math.abs(magnitude - currentMag) > 0.05;
+    const dueToTime  = (now - stickLastSendMs) > STICK_REFRESH_MS;
+
+    if (idx >= 0){
+      if (dirChanged || (magChanged && dueToTime)){
+        currentDirIdx = idx;
+        currentMag    = magnitude;
+        stickLastSendMs = now;
+        const d = DIRS[idx];
+        dirPill.textContent = `${d.name.replace('_',' ')} · ${d.char.toUpperCase()} · ${(magnitude*100|0)}%`;
+        setSectorHighlight(idx);
+        setSpeedUI(magnitude);
+        sendCmd(d.char, magnitude);
+      } else {
+        setSpeedUI(magnitude);    // smooth UI only
+      }
+    } else if (dirChanged) {
+      // Transition to dead-zone → emergency-style stop (no `v`).
+      currentDirIdx = -1;
+      currentMag    = 0;
+      stickLastSendMs = now;
+      dirPill.textContent = '—';
+      setSectorHighlight(-1);
+      setSpeedUI(0);
+      sendCmd('s');
+    }
+  }
+
+  function onDown(e){
+    if (activePointer !== null) return;
+    activePointer = e.pointerId;
+    stick.setPointerCapture(e.pointerId);
+    stick.classList.add('active');
+    onMove(e);
+  }
+  function onMove(e){
+    if (activePointer !== e.pointerId) return;
+    const rect = stick.getBoundingClientRect();
+    const cx = rect.left + rect.width/2;
+    const cy = rect.top + rect.height/2;
+    const dx = e.clientX - cx;
+    const dy = e.clientY - cy;
+    const radius = rect.width/2;
+    moveKnob(dx, dy, radius);
+    const idx = resolveDir(dx, dy, radius);
+    const mag = resolveMagnitude(dx, dy, radius);
+    engageDir(idx, mag);
+  }
+  function onUp(e){
+    if (activePointer !== e.pointerId) return;
+    activePointer = null;
+    stick.classList.remove('active');
+    try{ stick.releasePointerCapture(e.pointerId); }catch(_){}
+    resetKnob();
+    // Force stop on release — must always fire 's' regardless of previous state.
+    currentDirIdx = -2;
+    engageDir(-1, 0);
+  }
+  stick.addEventListener('pointerdown', onDown);
+  stick.addEventListener('pointermove', onMove);
+  stick.addEventListener('pointerup', onUp);
+  stick.addEventListener('pointercancel', onUp);
+  stick.addEventListener('pointerleave', (e)=>{ if (activePointer===e.pointerId) onUp(e); });
+
+  // ---------- Emergency stop (overrides) ----------
+  const estopBtn = $('estopBtn');
+  function fireEStop(){
+    activePointer = null;
+    stick.classList.remove('active');
+    resetKnob();
+    currentDirIdx = -2;
+    engageDir(-1, 0);
+    toast('Emergency stop sent');
+  }
+  estopBtn.addEventListener('pointerdown', (e)=>{ e.preventDefault(); fireEStop(); });
+  window.addEventListener('keydown', (e)=>{
+    if (e.code === 'Space'){ e.preventDefault(); fireEStop(); }
+  });
+
+  // ---------- Tilt Mode (also proportional) ----------
+  const tiltSwitch = $('tiltSwitch');
+  let tiltOn = false;
+  let tiltLastSendMs = 0;
+  let tiltCurrentIdx = -1;
+  let tiltCurrentMag = 0;
+
+  function tiltResolve(beta, gamma){
+    const b = beta || 0, g = gamma || 0;
+    const mag = Math.hypot(b, g);
+    if (mag < TILT_THRESHOLD_DEG) return { idx:-1, mag:0 };
+    const dx = g;
+    const dy = -b;
+    let ang = Math.atan2(dx, -dy) * 180/Math.PI;
+    if (ang < 0) ang += 360;
+    const idx = Math.round(ang/45) % 8;
+
+    // Scale magnitude from threshold (=0) to TILT_MAX_DEG (=1).
+    const span = Math.max(1, TILT_MAX_DEG - TILT_THRESHOLD_DEG);
+    let m = (mag - TILT_THRESHOLD_DEG) / span;
+    m = Math.max(0, Math.min(1, m));
+    return { idx, mag:m };
+  }
+
+  function onTilt(e){
+    if (!tiltOn) return;
+    const beta = e.beta, gamma = e.gamma;
+    $('tiltVals').textContent = `${(beta||0).toFixed(0)}° / ${(gamma||0).toFixed(0)}°`;
+    const { idx, mag } = tiltResolve(beta, gamma);
+    const now = performance.now();
+    const dirChanged = idx !== tiltCurrentIdx;
+    const magChanged = Math.abs(mag - tiltCurrentMag) > 0.05;
+    const dueToTime  = (now - tiltLastSendMs) > TILT_REFRESH_MS;
+
+    if (idx >= 0 && (dirChanged || (magChanged && dueToTime))){
+      tiltCurrentIdx = idx;
+      tiltCurrentMag = mag;
+      tiltLastSendMs = now;
+      const d = DIRS[idx];
+      dirPill.textContent = `${d.name.replace('_',' ')} · ${d.char.toUpperCase()} · ${(mag*100|0)}%`;
+      stick.classList.add('active');
+      setSectorHighlight(idx);
+      setSpeedUI(mag);
+      sendCmd(d.char, mag);
+    } else if (idx < 0 && dirChanged){
+      tiltCurrentIdx = -1;
+      tiltCurrentMag = 0;
+      tiltLastSendMs = now;
+      stick.classList.remove('active');
+      setSectorHighlight(-1);
+      setSpeedUI(0);
+      dirPill.textContent = '—';
+      sendCmd('s');
+    }
+  }
+
+  async function enableTilt(){
+    try{
+      if (typeof DeviceOrientationEvent !== 'undefined' &&
+          typeof DeviceOrientationEvent.requestPermission === 'function'){
+        const state = await DeviceOrientationEvent.requestPermission();
+        if (state !== 'granted'){ toast('Tilt permission denied'); return false; }
+      }
+    }catch(_){ toast('Tilt unsupported on this device'); return false; }
+    window.addEventListener('deviceorientation', onTilt, true);
+    return true;
+  }
+  function disableTilt(){
+    window.removeEventListener('deviceorientation', onTilt, true);
+    tiltCurrentIdx = -1;
+    tiltCurrentMag = 0;
+    $('tiltVals').textContent = '0° / 0°';
+    setSpeedUI(0);
+    sendCmd('s');
+    stick.classList.remove('active');
+    setSectorHighlight(-1);
+    dirPill.textContent = '—';
+  }
+
+  tiltSwitch.addEventListener('click', async ()=>{
+    if (!tiltOn){
+      const ok = await enableTilt();
+      if (!ok) return;
+      tiltOn = true; tiltSwitch.classList.add('on'); tiltSwitch.setAttribute('aria-checked','true');
+      toast('Tilt mode ON');
+    } else {
+      tiltOn = false; tiltSwitch.classList.remove('on'); tiltSwitch.setAttribute('aria-checked','false');
+      disableTilt();
+      toast('Tilt mode OFF');
+    }
+  });
+
+  // ---------- Chart.js live tension ----------
+  const ctx = $('tensionChart').getContext('2d');
+  const baseLabels = Array.from({length: CHART_MAX_POINTS}, ()=>'');
+  const mkSeries = (color) => ({
+    data: Array.from({length: CHART_MAX_POINTS}, ()=>null),
+    borderColor: color, backgroundColor: color+'22',
+    borderWidth: 2, tension: 0.35, pointRadius: 0, fill: true, spanGaps: true,
+  });
+  const chart = new Chart(ctx, {
+    type:'line',
+    data:{
+      labels: baseLabels,
+      datasets:[
+        { label:'TenA', ...mkSeries('#0f9d8f') },
+        { label:'TenB', ...mkSeries('#2563eb') },
+        { label:'TenC', ...mkSeries('#a855f7') },
+      ]
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false, animation:false,
+      plugins:{ legend:{ display:true, position:'bottom', labels:{ usePointStyle:true, boxWidth:8, font:{ size:11 } } } },
+      scales:{
+        x:{ display:false },
+        y:{
+          ticks:{ color:'#5b6470', font:{ size:11 } },
+          grid:{ color:'rgba(14,17,22,0.06)' },
+          suggestedMin: -50, suggestedMax: 50
+        }
+      }
+    }
+  });
+
+  function pushTelemetry(posA, posB, posC, tA, tB, tC){
+    $('posA').textContent = posA; $('posB').textContent = posB; $('posC').textContent = posC;
+    $('tenA').textContent = tA.toFixed(1);
+    $('tenB').textContent = tB.toFixed(1);
+    $('tenC').textContent = tC.toFixed(1);
+    const ds = chart.data.datasets;
+    ds[0].data.push(tA); ds[0].data.shift();
+    ds[1].data.push(tB); ds[1].data.shift();
+    ds[2].data.push(tC); ds[2].data.shift();
+    chart.update('none');
+  }
+
+  function parseTelemetry(line){
+    if (!line) return null;
+    const idx = line.indexOf('TELEMETRY:');
+    if (idx < 0) return null;
+    const payload = line.slice(idx + 'TELEMETRY:'.length).trim();
+    const parts = payload.split(',').map(s=>parseFloat(s.trim()));
+    if (parts.length < 6 || parts.some(n=>Number.isNaN(n))) return null;
+    return { posA:parts[0]|0, posB:parts[1]|0, posC:parts[2]|0, tA:parts[3], tB:parts[4], tC:parts[5] };
+  }
+
+  // ---------- WebSocket ----------
+  let ws = null, wsRetryT = null, wsBackoff = 1000;
+  function setConn(state){
+    const chip = $('connChip'), txt = $('connText');
+    chip.classList.remove('status-online','status-offline');
+    if (state === 'online'){ chip.classList.add('status-online'); txt.textContent = 'Online'; }
+    else { chip.classList.add('status-offline'); txt.textContent = state === 'connecting' ? 'Connecting…' : 'Offline'; }
+  }
+  function connectWs(){
+    if (!ESP_IP || ESP_IP === "YOUR_ESP_IP_HERE"){ setConn('offline'); return; }
+    setConn('connecting');
+    try{
+      ws = new WebSocket(espWs());
+    }catch(_){ setConn('offline'); scheduleReconnect(); return; }
+    ws.onopen = () => { wsBackoff = 1000; setConn('online'); toast('Connected'); };
+    ws.onmessage = (ev) => {
+      const text = typeof ev.data === 'string' ? ev.data : '';
+      text.split(/r?n/).forEach(line=>{
+        const t = parseTelemetry(line);
+        if (t) pushTelemetry(t.posA, t.posB, t.posC, t.tA, t.tB, t.tC);
+      });
+    };
+    ws.onclose = () => { setConn('offline'); scheduleReconnect(); };
+    ws.onerror = () => { try{ ws.close(); }catch(_){} };
+  }
+  function scheduleReconnect(){
+    clearTimeout(wsRetryT);
+    wsRetryT = setTimeout(connectWs, wsBackoff);
+    wsBackoff = Math.min(wsBackoff*1.6, 8000);
+  }
+  $('reconnectBtn').addEventListener('click', ()=>{
+    try{ ws && ws.close(); }catch(_){}
+    wsBackoff = 800; connectWs();
+  });
+
+  connectWs();
+
+  // Prevent context menu long-press messing with controls on mobile
+  ['contextmenu'].forEach(ev => stick.addEventListener(ev, e => e.preventDefault()));
+})();
+</script>
+</body>
+</html>
+"
+Observation: Create successful: /app/output/dashboard_upgraded.html
